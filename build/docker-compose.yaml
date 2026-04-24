@@ -1,0 +1,89 @@
+version: '3'
+services:
+  alias-gen:
+    build:
+      context: ..
+      dockerfile: services/alias-gen/build/Dockerfile
+    volumes:
+      - ../services/alias-gen/config:/config
+    depends_on:
+      - postgres
+    environment:
+      - CONFIG_PATH=config/production.yaml
+    networks:
+      - url-shortener
+
+  url-shortener:
+    build:
+      context: ..
+      dockerfile: services/main/build/Dockerfile
+    volumes:
+      - ../services/main/config:/config
+    ports:
+      - "8080:8080"
+    depends_on:
+      - clickhouse
+      - redis
+      - alias-gen
+
+    environment:
+      - CONFIG_PATH=config/production.yaml
+    networks:
+      - url-shortener
+
+  redis:
+    image: redis:latest
+    volumes:
+      - redis_data:/data
+    networks:
+      - url-shortener
+
+  postgres:
+    image: postgres:15   # 👈 pin version (VERY important)
+    volumes:
+      - postgres_data:/var/lib/postgresql   # 👈 FIXED path
+    environment:
+      POSTGRES_USER: alias-gen
+      POSTGRES_PASSWORD: alias-gen
+      POSTGRES_DB: url-aliases
+    networks:
+      - url-shortener
+  clickhouse:
+    image: yandex/clickhouse-server
+    container_name: clickhouse
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    environment:
+      - CLICKHOUSE_DB=production
+      - CLICKHOUSE_SERVER__LISTEN_HOST=0.0.0.0
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    networks:
+      - url-shortener
+
+  metabase:
+    image: metabase/metabase:v0.47.2
+    container_name: metabase
+    networks:
+      - url-shortener
+    ports:
+      - "3000:3000"
+    volumes:
+      - metabase_data:/metabase-data
+      - ../build/metabase/plugins:/plugins
+    environment:
+      - MB_DB_FILE=/metabase-data/metabase.db
+    depends_on:
+      - clickhouse
+
+volumes:
+  redis_data:
+  postgres_data:
+  clickhouse_data:
+  metabase_data:
+
+networks:
+  url-shortener:
+    driver: bridge
